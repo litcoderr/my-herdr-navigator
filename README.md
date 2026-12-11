@@ -1,5 +1,8 @@
 # Herdr Navigator
 
+> [!NOTE]
+> **Fork of [thanhdat77/herdr-navigator](https://github.com/thanhdat77/herdr-navigator).** It adds a `tab` source: type a Herdr tab name such as `47` and press `Enter` to jump to that tab (an exact tab name is listed first), or press `Ctrl-T` to list tabs only. Update checks and `F5` installs follow this fork.
+
 <p align="center">
   <img src="docs/assets/herdr-navigator.svg" alt="Herdr Navigator — jump to anything in Herdr" width="100%" />
 </p>
@@ -27,7 +30,7 @@ prefix+t  →  type  →  Enter
 ## Install
 
 ```bash
-herdr plugin install thanhdat77/herdr-navigator --ref v0.3.3 --yes
+herdr plugin install litcoderr/my-herdr-navigator --ref main --yes
 herdr plugin action invoke herdr-navigator.open
 ```
 
