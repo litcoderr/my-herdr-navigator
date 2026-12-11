@@ -6,13 +6,15 @@ use std::{
 
 use crate::{
     config::Config,
-    herdr::{focus_agent, herdr_json, notify_done, notify_error, run_herdr, run_herdr_quiet},
+    herdr::{
+        focus_agent, focus_tab, herdr_json, notify_done, notify_error, run_herdr, run_herdr_quiet,
+    },
     integrations::{command, herdr_plus, sessions},
     matcher::Scorer,
     model::{Entry, EntryAction, Source, WorkspaceKind, WorkspaceRef},
     navigator_state::NavigatorSnapshot,
     paths::{canonical_str, herdr_plus_quick_actions_dir, home, plugin_config_dir},
-    sources::{collect_agents, collect_roots, collect_workspaces, collect_zoxide},
+    sources::{collect_agents, collect_roots, collect_tabs, collect_workspaces, collect_zoxide},
     theme::Theme,
 };
 
@@ -20,6 +22,7 @@ use crate::{
 struct Candidate {
     previous_pinned: bool,
     user_pinned: bool,
+    exact_tab: bool,
     score: i64,
     source_rank: usize,
     idx: usize,
@@ -124,6 +127,9 @@ impl App {
                 &self.config.agent_aliases,
             ));
         }
+        if self.config.sources.tabs {
+            push_unique(&mut entries, &mut seen, collect_tabs(&workspace_entries));
+        }
         if self.config.sources.herdr_plus_quick_actions && herdr_plus_quick_actions_dir().is_dir() {
             entries.push(herdr_plus::quick_actions_entry());
         }
@@ -186,6 +192,7 @@ impl App {
                     && e.source == Source::Workspace
                     && e.workspace_id.as_deref() == self.previous_workspace_id.as_deref(),
                 user_pinned: self.is_pinned(e),
+                exact_tab: e.source == Source::Tab && query.names_exactly(&e.title),
                 score,
                 source_rank: self.config.picker.source_rank(&e.source),
                 idx,
@@ -195,6 +202,9 @@ impl App {
             b.previous_pinned
                 .cmp(&a.previous_pinned)
                 .then_with(|| b.user_pinned.cmp(&a.user_pinned))
+                // Tab names are often short (a server number such as `47`), so
+                // fuzzy hits inside longer labels and ids would outrank them.
+                .then_with(|| b.exact_tab.cmp(&a.exact_tab))
                 .then_with(|| b.score.cmp(&a.score))
                 .then_with(|| a.source_rank.cmp(&b.source_rank))
                 .then_with(|| a.idx.cmp(&b.idx))
@@ -303,6 +313,7 @@ impl App {
             && matches!(
                 &e.action,
                 EntryAction::FocusAgent { .. }
+                    | EntryAction::FocusTab { .. }
                     | EntryAction::FocusWorkspace { .. }
                     | EntryAction::OpenProject
                     | EntryAction::FocusOrCreateDir
@@ -316,6 +327,10 @@ impl App {
             EntryAction::FocusAgent { pane_id, tab_id } => {
                 (focus_agent(pane_id, tab_id), true, true)
             }
+            EntryAction::FocusTab {
+                workspace_id,
+                tab_id,
+            } => (focus_tab(workspace_id, tab_id), true, true),
             EntryAction::FocusWorkspace { id } => {
                 (run_herdr(["workspace", "focus", id]), true, true)
             }
@@ -407,7 +422,11 @@ impl App {
             Source::Workspace | Source::Agent => e.workspace_id.clone(),
             Source::Project => self.matching_project_workspace(e).map(|ws| ws.id.clone()),
             Source::Zoxide | Source::Root => self.matching_dir_workspace(e).map(|ws| ws.id.clone()),
-            Source::Server | Source::Session | Source::QuickAction | Source::Integration => None,
+            Source::Tab
+            | Source::Server
+            | Source::Session
+            | Source::QuickAction
+            | Source::Integration => None,
         }
     }
 
@@ -616,6 +635,17 @@ impl Query {
         } else {
             0
         }
+    }
+
+    /// True when the plain query is exactly `name`, ignoring case and spacing.
+    fn names_exactly(&self, name: &str) -> bool {
+        !self.plain.is_empty()
+            && name
+                .split_whitespace()
+                .map(str::to_lowercase)
+                .collect::<Vec<_>>()
+                .join(" ")
+                == self.plain
     }
 }
 
@@ -858,6 +888,7 @@ fn pin_key(entry: &Entry) -> String {
     match &entry.action {
         EntryAction::FocusWorkspace { id } => format!("workspace:{id}"),
         EntryAction::FocusAgent { pane_id, .. } => format!("agent:{pane_id}"),
+        EntryAction::FocusTab { tab_id, .. } => format!("tab:{tab_id}"),
         EntryAction::OpenProject => format!("project:{}", entry.key()),
         EntryAction::OpenRemote { target } => format!("remote:{target}"),
         EntryAction::AttachSession { name, remote } => {
@@ -877,6 +908,7 @@ fn push_unique(entries: &mut Vec<Entry>, seen: &mut HashSet<String>, incoming: V
     for e in incoming {
         let key = match &e.action {
             EntryAction::FocusWorkspace { id } => format!("open:{id}"),
+            EntryAction::FocusTab { tab_id, .. } => format!("tab:{tab_id}"),
             EntryAction::OpenRemote { target } => format!("remote:{target}"),
             EntryAction::AttachSession { name, remote } => {
                 format!("session:{}:{name}", remote.as_deref().unwrap_or("local"))
@@ -1237,6 +1269,70 @@ mod tests {
 
         assert_eq!(app.workspace_to_close(&project), Some("w1".into()));
         assert_eq!(app.workspace_to_close(&dir), Some("w2".into()));
+    }
+
+    fn tab_entry(tab_id: &str, title: &str) -> Entry {
+        let mut tab = entry(Source::Tab, "/tmp", title);
+        tab.subtitle = "GPU".into();
+        tab.workspace_id = Some("w1".into());
+        tab.workspace_label = Some("GPU".into());
+        tab.action = EntryAction::FocusTab {
+            workspace_id: "w1".into(),
+            tab_id: tab_id.into(),
+        };
+        tab
+    }
+
+    #[test]
+    fn tab_rows_sharing_a_cwd_stay_separate() {
+        let mut entries = Vec::new();
+        let mut seen = HashSet::new();
+        push_unique(
+            &mut entries,
+            &mut seen,
+            vec![tab_entry("w1:t2", "37"), tab_entry("w1:t5", "47")],
+        );
+
+        assert_eq!(entries.len(), 2);
+        assert_eq!(pin_key(&entries[1]), "tab:w1:t5");
+    }
+
+    #[test]
+    fn tabs_are_found_by_tab_name() {
+        let mut app = App::new(Config::default(), Theme::load(None, None, false));
+        app.entries = vec![tab_entry("w1:t2", "37"), tab_entry("w1:t5", "47")];
+        app.query = "47".into();
+        app.apply_filter();
+
+        assert_eq!(app.filtered.len(), 1);
+        assert_eq!(app.selected_entry().map(|e| e.title.as_str()), Some("47"));
+    }
+
+    #[test]
+    fn exact_tab_name_is_listed_first() {
+        let mut app = App::new(Config::default(), Theme::load(None, None, false));
+        let mut agent = entry(
+            Source::Agent,
+            "/tmp",
+            "claude · iccv2027 · 47-contextbench-4b",
+        );
+        agent.subtitle = "idle · w2:p1 · w2:t1".into();
+        app.entries = vec![
+            agent,
+            tab_entry("w2:t1", "47-contextbench-4b"),
+            tab_entry("w1:t5", "47"),
+        ];
+        app.query = "47".into();
+        app.apply_filter();
+
+        assert_eq!(app.filtered.len(), 3);
+        assert_eq!(app.selected_entry().map(|e| e.title.as_str()), Some("47"));
+    }
+
+    #[test]
+    fn tab_rows_never_close_a_workspace() {
+        let app = App::new(Config::default(), Theme::load(None, None, false));
+        assert_eq!(app.workspace_to_close(&tab_entry("w1:t5", "47")), None);
     }
 
     #[test]

@@ -98,6 +98,8 @@ pub(crate) struct SourcesConfig {
     #[serde(default = "yes")]
     pub(crate) agents: bool,
     #[serde(default = "yes")]
+    pub(crate) tabs: bool,
+    #[serde(default = "yes")]
     pub(crate) servers: bool,
     #[serde(default = "yes")]
     pub(crate) sessions: bool,
@@ -113,6 +115,7 @@ impl SourcesConfig {
             Source::Zoxide => self.zoxide,
             Source::Root => self.roots,
             Source::Agent => self.agents,
+            Source::Tab => self.tabs,
             Source::Server => self.servers,
             Source::Session => self.sessions,
             Source::QuickAction => self.herdr_plus_quick_actions,
@@ -202,6 +205,7 @@ fn default_source_order() -> Vec<String> {
     [
         "workspace",
         "agent",
+        "tab",
         "project",
         "session",
         "zoxide",
@@ -229,6 +233,7 @@ fn default_notification_sound() -> String {
 fn default_filter_key(source: &Source) -> Option<char> {
     match source {
         Source::Agent => Some('a'),
+        Source::Tab => Some('t'),
         Source::Server => Some('s'),
         Source::QuickAction => Some('q'),
         Source::Workspace => Some('w'),
@@ -345,6 +350,7 @@ impl Default for SourcesConfig {
             zoxide: true,
             roots: true,
             agents: true,
+            tabs: true,
             servers: true,
             sessions: true,
             herdr_plus_quick_actions: true,
@@ -442,9 +448,10 @@ mod tests {
 
         assert_eq!(picker.source_rank(&Source::Workspace), 0);
         assert_eq!(picker.source_rank(&Source::Agent), 1);
-        assert_eq!(picker.source_rank(&Source::Session), 3);
-        assert_eq!(picker.source_rank(&Source::Root), 5);
-        assert_eq!(picker.source_rank(&Source::Server), 6);
+        assert_eq!(picker.source_rank(&Source::Tab), 2);
+        assert_eq!(picker.source_rank(&Source::Session), 4);
+        assert_eq!(picker.source_rank(&Source::Root), 6);
+        assert_eq!(picker.source_rank(&Source::Server), 7);
         assert!(picker.source_bonus(&Source::Root) > picker.source_bonus(&Source::Server));
     }
 
@@ -467,6 +474,26 @@ mod tests {
         assert_eq!(sources[1], Source::Workspace);
         assert!(!sources.contains(&Source::Server));
         assert!(!sources.contains(&Source::Session));
+    }
+
+    #[test]
+    fn tab_source_is_on_by_default_and_can_be_disabled() {
+        let config = Config::default();
+        assert!(config.sources.enabled(&Source::Tab));
+        assert_eq!(config.picker.filter_key(&Source::Tab), Some('t'));
+        assert_eq!(Source::from_config("tabs"), Some(Source::Tab));
+
+        let config: Config = toml::from_str("[sources]\ntabs = false\n").unwrap();
+        assert!(!config.sources.enabled(&Source::Tab));
+        assert!(!config.enabled_sources_in_order().contains(&Source::Tab));
+    }
+
+    #[test]
+    fn default_config_file_parses_and_ranks_tabs_after_agents() {
+        let config: Config = toml::from_str(DEFAULT_CONFIG).unwrap();
+        assert!(config.sources.enabled(&Source::Tab));
+        assert_eq!(config.picker.source_rank(&Source::Agent), 1);
+        assert_eq!(config.picker.source_rank(&Source::Tab), 2);
     }
 
     #[test]

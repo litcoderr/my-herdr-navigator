@@ -53,6 +53,23 @@ fn focus_agent_with(
     }
 }
 
+pub(crate) fn focus_tab(workspace_id: &str, tab_id: &str) -> Result<(), String> {
+    focus_tab_with(workspace_id, tab_id, run_herdr)
+}
+
+fn focus_tab_with(
+    workspace_id: &str,
+    tab_id: &str,
+    mut run: impl FnMut([&str; 3]) -> Result<(), String>,
+) -> Result<(), String> {
+    // Workspace focus moves attached clients to the tab's workspace; tab focus
+    // then selects the tab inside it.
+    if !workspace_id.is_empty() {
+        run(["workspace", "focus", workspace_id])?;
+    }
+    run(["tab", "focus", tab_id])
+}
+
 pub(crate) fn run_herdr_quiet<const N: usize>(args: [&str; N]) -> Result<(), String> {
     let mut command = Command::new(herdr_bin());
     command.args(args);
@@ -228,5 +245,37 @@ mod tests {
                 ["tab", "focus", "w1:t3"].map(String::from),
             ]
         );
+    }
+
+    #[test]
+    fn tab_focus_moves_to_the_workspace_then_the_tab() {
+        let mut calls = Vec::new();
+
+        focus_tab_with("w1", "w1:t5", |args| {
+            calls.push(args.map(String::from));
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(
+            calls,
+            [
+                ["workspace", "focus", "w1"].map(String::from),
+                ["tab", "focus", "w1:t5"].map(String::from),
+            ]
+        );
+    }
+
+    #[test]
+    fn tab_focus_without_a_workspace_focuses_only_the_tab() {
+        let mut calls = Vec::new();
+
+        focus_tab_with("", "w1:t5", |args| {
+            calls.push(args.map(String::from));
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(calls, [["tab", "focus", "w1:t5"].map(String::from)]);
     }
 }

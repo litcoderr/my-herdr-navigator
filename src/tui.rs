@@ -924,6 +924,7 @@ fn preview_text(app: &App, e: &Entry) -> String {
     let action: &str = match &e.action {
         EntryAction::FocusWorkspace { .. } => "focus existing workspace",
         EntryAction::FocusAgent { .. } => "focus agent pane",
+        EntryAction::FocusTab { .. } => "focus tab",
         EntryAction::OpenRemote { .. } => "open remote Herdr",
         EntryAction::AttachSession { .. } => "attach Herdr session",
         EntryAction::InvokePluginAction { .. } => "invoke Herdr plugin action",
@@ -955,6 +956,7 @@ fn source_color(theme: &Theme, source: &Source) -> Color {
         Source::Zoxide => theme.blue,
         Source::Root => theme.teal,
         Source::Agent => theme.yellow,
+        Source::Tab => theme.peach,
         Source::Server => theme.green,
         Source::Session => theme.green,
         Source::QuickAction => theme.mauve,

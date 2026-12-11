@@ -251,6 +251,89 @@ fn agents_from_json(
     entries
 }
 
+pub(crate) fn collect_tabs(workspaces: &[Entry]) -> Vec<Entry> {
+    let tab_json = herdr_json(["tab", "list"]).unwrap_or(Value::Null);
+    let pane_json = herdr_json(["pane", "list"]).unwrap_or(Value::Null);
+    tabs_from_json(&tab_json, &pane_json, workspaces)
+}
+
+fn tabs_from_json(tab_json: &Value, pane_json: &Value, workspaces: &[Entry]) -> Vec<Entry> {
+    let mut cwd_by_tab: HashMap<&str, &str> = HashMap::new();
+    for pane in pane_json
+        .pointer("/result/panes")
+        .and_then(|value| value.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let Some(tab_id) = pane.get("tab_id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let cwd = pane
+            .get("foreground_cwd")
+            .or_else(|| pane.get("cwd"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if !cwd.is_empty() {
+            cwd_by_tab.entry(tab_id).or_insert(cwd);
+        }
+    }
+    let workspaces_by_id: HashMap<&str, &Entry> = workspaces
+        .iter()
+        .filter_map(|entry| Some((entry.workspace_id.as_deref()?, entry)))
+        .collect();
+    tab_json
+        .pointer("/result/tabs")
+        .and_then(|value| value.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|tab| {
+            let tab_id = tab.get("tab_id")?.as_str()?;
+            if tab_id.is_empty() {
+                return None;
+            }
+            let workspace_id = tab
+                .get("workspace_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let workspace = workspaces_by_id.get(workspace_id).copied();
+            let workspace_label = workspace
+                .map(|entry| entry.title.as_str())
+                .unwrap_or(workspace_id);
+            // A blank tab name falls back to the stable tab id.
+            let title = tab
+                .get("label")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|label| !label.is_empty())
+                .unwrap_or(tab_id);
+            let path = cwd_by_tab
+                .get(tab_id)
+                .map(|cwd| PathBuf::from(*cwd))
+                .or_else(|| workspace.map(|entry| entry.path.clone()))
+                .unwrap_or_else(home);
+            Some(Entry {
+                source: Source::Tab,
+                title: title.into(),
+                subtitle: workspace_label.into(),
+                path,
+                workspace_id: (!workspace_id.is_empty()).then(|| workspace_id.into()),
+                workspace_label: Some(workspace_label.into()),
+                agent_target: None,
+                project: None,
+                action: EntryAction::FocusTab {
+                    workspace_id: workspace_id.into(),
+                    tab_id: tab_id.into(),
+                },
+                source_label: None,
+                search_terms: vec![tab_id.into(), workspace_id.into()],
+                agent_kind: None,
+                agent_task: None,
+                canonical: OnceLock::new(),
+            })
+        })
+        .collect()
+}
+
 const AGENT_SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 // Mirrors Herdr's workspace `state_dot` and agent `agent_icon` mappings.
@@ -367,6 +450,44 @@ fn walk_dirs(path: &Path, depth: usize, out: &mut Vec<Entry>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tabs_are_named_by_label_and_keep_their_workspace() {
+        let ws_json = serde_json::json!({"result":{"workspaces":[
+            {"workspace_id":"w1","label":"GPU","tab_count":3,"pane_count":3}]}});
+        let cwd_by_ws = HashMap::from([("w1".to_string(), "/home/me".to_string())]);
+        let (workspaces, _, _, _) =
+            workspaces_from_json(&ws_json, &cwd_by_ws, &mut NavigatorSnapshot::default());
+        let tab_json = serde_json::json!({"result":{"tabs":[
+            {"tab_id":"w1:t5","workspace_id":"w1","label":"47","number":5,"pane_count":1},
+            {"tab_id":"w1:t6","workspace_id":"w1","label":" ","number":6,"pane_count":1},
+            {"tab_id":"w2:t1","workspace_id":"w2","label":"solo","number":1,"pane_count":1}]}});
+        let pane_json = serde_json::json!({"result":{"panes":[
+            {"pane_id":"w1:p9","tab_id":"w1:t5","workspace_id":"w1",
+             "cwd":"/home/me","foreground_cwd":"/srv/47"}]}});
+
+        let tabs = tabs_from_json(&tab_json, &pane_json, &workspaces);
+
+        assert_eq!(tabs.len(), 3);
+        assert_eq!(tabs[0].source, Source::Tab);
+        assert_eq!(tabs[0].title, "47");
+        assert_eq!(tabs[0].subtitle, "GPU");
+        assert_eq!(tabs[0].path, PathBuf::from("/srv/47"));
+        assert!(matches!(
+            &tabs[0].action,
+            EntryAction::FocusTab { workspace_id, tab_id }
+                if workspace_id == "w1" && tab_id == "w1:t5"
+        ));
+        assert!(tabs[0].haystack().contains("47"));
+        assert!(tabs[0].haystack().contains("gpu"));
+        // A blank name falls back to the tab id; the workspace cwd stands in
+        // for a tab whose panes report no cwd.
+        assert_eq!(tabs[1].title, "w1:t6");
+        assert_eq!(tabs[1].path, PathBuf::from("/home/me"));
+        // A tab whose workspace is unknown keeps the workspace id as its label.
+        assert_eq!(tabs[2].subtitle, "w2");
+        assert_eq!(tabs[2].workspace_id.as_deref(), Some("w2"));
+    }
 
     // ponytail: fixtures captured verbatim from `herdr workspace list` / `herdr agent list` on 0.7.3
     #[test]

@@ -5,6 +5,7 @@ All notable changes to this project are documented here.
 ## [Unreleased]
 
 ### Added
+- Tab source: type a Herdr tab name to find the tab, then press `Enter` to focus it. A tab whose name is exactly the query is listed first. `Ctrl-T` lists tabs only, and `[sources].tabs = false` turns the source off.
 - Agent rows show the current terminal task and tab label when Herdr provides them, alongside fuzzy search and Preview support.
 - Navigator-specific `[theme].name` and `[theme.custom]` overrides. Navigator layers inherited Herdr custom tokens beneath its own custom tokens ([#20](https://github.com/thanhdat77/herdr-navigator/issues/20)).
 

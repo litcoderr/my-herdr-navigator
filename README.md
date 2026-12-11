@@ -78,7 +78,7 @@ A single result list can move between live Herdr state and things that are not o
 
 | Capability | Why it matters |
 | --- | --- |
-| **One index across Herdr** | Search workspaces, agents, projects, sessions, remotes, directories, Quick Actions, and integrations together. |
+| **One index across Herdr** | Search workspaces, agents, tabs, projects, sessions, remotes, directories, Quick Actions, and integrations together. |
 | **Action-aware Enter** | Results do not just return paths; they focus, create, attach, hand off, invoke, or run. |
 | **Reuse first** | Existing workspaces are focused before new ones are created. Project and directory workspaces sharing a cwd keep separate identities. |
 | **Agents are first-class** | Rows show the current terminal task and tab label when Herdr provides them; search agent name, task, status, workspace, cwd, pane/tab/terminal IDs, session ID, and your own aliases. |
@@ -101,6 +101,7 @@ Herdr's built-in navigation remains the simpler choice for a single entity type.
 | --- | --- | --- |
 | `workspace` | `herdr workspace list` + pane cwd | Focus the exact workspace |
 | `agent` | `herdr agent list` | Focus the agent pane |
+| `tab` | `herdr tab list` + pane cwd | Focus the tab, matched by its name |
 | `project` | Herdr Plus project TOML | Reuse or create a project workspace and apply tabs and split panes |
 | `session` | Herdr sessions + configured local entries | Attach the local session |
 | `server` | Configured remote targets | Hand off to the remote Herdr server |
@@ -122,6 +123,7 @@ Every source can be disabled. Missing optional tools degrade quietly.
 | `Tab` | Cycle source filters |
 | `Ctrl-W` | Workspaces |
 | `Ctrl-A` / `@` | Agents, using configured status order |
+| `Ctrl-T` | Tabs |
 | `Ctrl-P` | Herdr Plus projects |
 | `Ctrl-Q` | Herdr Plus Quick Actions |
 | `Ctrl-S` | Remotes |
@@ -219,7 +221,7 @@ reuse_existing = true
 create_missing = true
 prefix_workspace_labels = true # set false to keep new labels plain
 engine = "nucleo" # nucleo | skim | simple
-source_order = ["workspace", "agent", "project", "session", "zoxide", "root", "server", "quick", "plugin"]
+source_order = ["workspace", "agent", "tab", "project", "session", "zoxide", "root", "server", "quick", "plugin"]
 source_priority_boost = 5
 agent_sort = "herdr" # herdr | priority | spaces
 preview = true
@@ -247,6 +249,7 @@ inherit_herdr = true
 [sources]
 open_workspaces = true
 agents = true
+tabs = true
 herdr_plus_projects = true
 herdr_plus_quick_actions = true
 sessions = true

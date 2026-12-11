@@ -11,6 +11,7 @@ pub(crate) enum Source {
     Zoxide,
     Root,
     Agent,
+    Tab,
     Server,
     Session,
     QuickAction,
@@ -25,6 +26,7 @@ impl Source {
             Source::Zoxide => "zoxide",
             Source::Root => "root",
             Source::Agent => "agent",
+            Source::Tab => "tab",
             Source::Server => "server",
             Source::Session => "session",
             Source::QuickAction => "quick",
@@ -39,6 +41,7 @@ impl Source {
             "zoxide" | "z" => Some(Source::Zoxide),
             "root" | "roots" | "scan" => Some(Source::Root),
             "agent" | "agents" => Some(Source::Agent),
+            "tab" | "tabs" => Some(Source::Tab),
             "server" | "servers" | "remote" | "remotes" | "ssh" => Some(Source::Server),
             "session" | "sessions" => Some(Source::Session),
             "quick" | "quick_action" | "quick_actions" | "herdr_plus_quick_actions" => {
@@ -49,7 +52,7 @@ impl Source {
         }
     }
 
-    pub(crate) fn all() -> [Source; 9] {
+    pub(crate) fn all() -> [Source; 10] {
         [
             Source::Workspace,
             Source::Project,
@@ -58,6 +61,7 @@ impl Source {
             Source::Zoxide,
             Source::Root,
             Source::Agent,
+            Source::Tab,
             Source::QuickAction,
             Source::Integration,
         ]
@@ -71,6 +75,10 @@ pub(crate) enum EntryAction {
     },
     FocusAgent {
         pane_id: String,
+        tab_id: String,
+    },
+    FocusTab {
+        workspace_id: String,
         tab_id: String,
     },
     OpenProject,
